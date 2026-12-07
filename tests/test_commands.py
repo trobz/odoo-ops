@@ -107,7 +107,7 @@ def test_list_text_json_prometheus(host):
     assert rows[1]["next_run"] == "not installed"
 
     prom = host.cli("--output-format", "prometheus", "list").output
-    assert 'odoo_ops_flow_last_result{instance="odoo-acme18-staging",flow="neutralize-staging"' in prom
+    assert 'odoo_ops_flow_last_result{odoo_instance="odoo-acme18-staging",flow="neutralize-staging"' in prom
     assert "odoo_ops_flow_scheduled" in prom
 
 
@@ -156,13 +156,14 @@ def test_metrics_stdout_and_file(host, monkeypatch):
     out = host.cli("start", "--foreground", "metrics", "--stdout")
     assert out.exit_code == 0, out.output
     assert (
-        'odoo_ops_flow_last_result{instance="odoo-acme18-production",flow="backup",type="backup-dump"} 1' in out.output
-    )
-    assert (
-        'odoo_ops_backup_count{instance="odoo-acme18-production",flow="backup",database="alpha_production"} 2'
+        'odoo_ops_flow_last_result{odoo_instance="odoo-acme18-production",flow="backup",type="backup-dump"} 1'
         in out.output
     )
-    assert 'odoo_db_crons_total{instance="odoo-acme18-production",db="alpha_production"} 1' in out.output
+    assert (
+        'odoo_ops_backup_count{odoo_instance="odoo-acme18-production",flow="backup",database="alpha_production"} 2'
+        in out.output
+    )
+    assert 'odoo_db_crons_total{odoo_instance="odoo-acme18-production",db="alpha_production"} 1' in out.output
     assert 'collector="odoo-db"} 1' in out.output
     # each family is written once
     assert out.output.count("# TYPE odoo_ops_backup_count gauge") == 1

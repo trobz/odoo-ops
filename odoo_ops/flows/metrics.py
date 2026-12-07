@@ -102,7 +102,7 @@ class Metrics:
 def flow_metrics(m: Metrics, flows: list[Flow]) -> None:
     """Per flow: last run, last success, duration, result, scheduled (also ``list --output-format prometheus``)."""
     for f in flows:
-        kv = {"instance": f.instance.name, "flow": f.name, "type": f.type}
+        kv = {"odoo_instance": f.instance.name, "flow": f.name, "type": f.type}
         runs = runlog.runs(f)
         last = next((r for r in runs if r.result is not None), None)
         success = next((r for r in runs if r.result == "ok"), None)
@@ -138,7 +138,7 @@ def _backups(ctx: Context, flow: Flow, c: Collector, m: Metrics) -> None:
     bflow = flow.resolve_ref(c.backup)
     for database in backup_flow.backed_up_databases(bflow):
         dumps = backup_flow.dumps(bflow, database)
-        kv = {"instance": bflow.instance.name, "flow": bflow.name, "database": database}
+        kv = {"odoo_instance": bflow.instance.name, "flow": bflow.name, "database": database}
         m.add("odoo_ops_backup_count", len(dumps), "Number of dumps kept", **kv)
         m.add("odoo_ops_backup_total_size_bytes", sum(p.stat().st_size for p in dumps), "Size of the dumps kept", **kv)
         if dumps:
@@ -160,13 +160,13 @@ def _odoo_db(ctx: Context, flow: Flow, c: Collector, m: Metrics, opts: Options) 
         args = shlex.split(command)
         base = ["odoo-db", "--output-format", "prometheus", *args[:1]]
         if args[0] == "list":
-            m.merge_text(ctx.run([*base, *args[1:]], read_only=True, capture=True), instance=flow.instance.name)
+            m.merge_text(ctx.run([*base, *args[1:]], read_only=True, capture=True), odoo_instance=flow.instance.name)
             continue
         if dbs is None:
             dbs = _databases(ctx, flow, opts)
         for database in dbs:
             out = ctx.run([*base, database, *args[1:]], read_only=True, capture=True)
-            m.merge_text(out, instance=flow.instance.name)
+            m.merge_text(out, odoo_instance=flow.instance.name)
 
 
 def _queries(ctx: Context, flow: Flow, c: Collector, m: Metrics, opts: Options) -> None:
@@ -190,7 +190,7 @@ def _queries(ctx: Context, flow: Flow, c: Collector, m: Metrics, opts: Options) 
             header, *data = rows
             for row in data:
                 kv = {
-                    "instance": flow.instance.name,
+                    "odoo_instance": flow.instance.name,
                     "database": database,
                     **dict(zip(header[:-1], row[:-1], strict=False)),
                 }
@@ -226,7 +226,7 @@ def collect(ctx: Context, flow: Flow, opts: Options) -> tuple[Metrics, list[str]
             "odoo_ops_metrics_collector_success",
             int(ok),
             "1 when the collector succeeded",
-            instance=flow.instance.name,
+            odoo_instance=flow.instance.name,
             flow=flow.name,
             collector=c.kind,
         )
