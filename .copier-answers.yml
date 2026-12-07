@@ -1,0 +1,13 @@
+# Changes here will be overwritten by Copier; NEVER EDIT MANUALLY
+_commit: v1.6.1
+_src_path: https://github.com/trobz/trobz-python-template.git
+author_email: nils@trobz.com
+author_username: nilshamerlinck
+enable_docs_site: false
+enable_github_action: false
+package_name: odoo_ops
+project_description: odoo-ops
+project_name: odoo-ops
+project_type: cli
+repository_name: odoo-ops
+repository_namespace: trobz
