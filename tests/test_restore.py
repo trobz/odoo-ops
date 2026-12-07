@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from odoo_ops import config, runlog
 
 from .conftest import staging_host
@@ -115,6 +117,31 @@ def test_partial_neutralization_stops_before_handover_and_goes_on(host, monkeypa
     assert seq.count("odoo-db restore") == 2  # the second target still ran
     assert seq.count("sudo") == 4  # maintenance on and off for both
     assert not list((host.root / "run-odoo").glob("*.maintenance"))
+
+
+def test_accept_partial_is_per_target(host, monkeypatch):
+    data = staging_host(host)
+    data["instances"]["odoo-acme18-staging"]["flows"][0]["targets"][0]["accept_partial"] = True
+    host.write_config(data)
+    monkeypatch.setenv("FAKE_STATE", "partial")
+    result = host.cli("start", "--foreground", "neutralize-staging")
+    assert result.exit_code == 1
+    assert "alpha_staging is partial" in result.output  # noted, not an error
+    assert "error: [alpha_staging]" not in result.output
+    assert "neutralize failed for beta_staging" in result.output
+
+    monkeypatch.setenv("FAKE_STATE", "not_neutralized")
+    result = host.cli("start", "--foreground", "neutralize-staging", "--only", "alpha_staging")
+    assert result.exit_code == 1
+    assert "alpha_staging is not neutralized" in result.output
+
+
+def test_accept_partial_must_be_a_boolean(host):
+    data = staging_host(host)
+    data["instances"]["odoo-acme18-staging"]["flows"][0]["targets"][0]["accept_partial"] = "yes"
+    host.write_config(data)
+    with pytest.raises(config.ConfigError, match="accept_partial"):
+        config.load(host.config_path)
 
 
 def test_failed_restore_turns_maintenance_off(host, monkeypatch):

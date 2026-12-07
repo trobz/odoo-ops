@@ -67,6 +67,7 @@ class Target:
     name: str = ""  # restore: tenant name (maintenance flag, --only)
     dump: str = ""  # restore: file in ~/ops/dumps/
     sql: list[str] = field(default_factory=list)  # neutralize: files in ~/ops/<env>/
+    accept_partial: bool = False  # neutralize: odoo-db state `partial` passes too
 
     @property
     def key(self) -> str:
@@ -357,8 +358,17 @@ def _flow(instance: Instance, data: Any, where: str) -> Flow:  # noqa: C901
         _check_keys(data, FLOW_KEYS[ftype], where, required=("environment", "targets"))
         for i, t in enumerate(_list(data["targets"], f"{where}.targets")):
             t = _mapping(t, f"{where}.targets[{i}]")
-            _check_keys(t, {"database", "sql"}, f"{where}.targets[{i}]", required=("database", "sql"))
-            flow.targets.append(Target(database=str(t["database"]), sql=_str_list(t["sql"], f"{where}.targets[{i}]")))
+            _check_keys(t, {"database", "sql", "accept_partial"}, f"{where}.targets[{i}]", required=("database", "sql"))
+            accept_partial = t.get("accept_partial", False)
+            if not isinstance(accept_partial, bool):
+                raise ConfigError(f"{where}.targets[{i}].accept_partial: expected true or false")
+            flow.targets.append(
+                Target(
+                    database=str(t["database"]),
+                    sql=_str_list(t["sql"], f"{where}.targets[{i}]"),
+                    accept_partial=accept_partial,
+                )
+            )
     elif ftype == "restore":
         _check_keys(data, FLOW_KEYS[ftype], where, required=("neutralize", "targets"))
         flow.neutralize = str(data["neutralize"])

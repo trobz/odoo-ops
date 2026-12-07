@@ -1,7 +1,10 @@
 """``neutralize``: per database, run its SQL files in one transaction, then verify.
 
 The verification reads ``odoo-db check-sensitive-information``'s JSON: its
-``state`` must be ``neutralized``. ``partial`` and ``not_neutralized`` fail.
+``state`` must be ``neutralized``. ``partial`` and ``not_neutralized`` fail,
+except ``partial`` on a target with ``accept_partial: true``: a copy that keeps
+some surfaces live on purpose (crons re-enabled to test them against a mail
+catcher, say). The flag never accepts ``not_neutralized``.
 """
 
 from __future__ import annotations
@@ -42,7 +45,9 @@ def neutralize_database(ctx: Context, flow: Flow, database: str) -> None:
             cmd += ["-f", path]
         ctx.run(cmd)
         state = pg.neutralization_state(ctx, database)
-        if state != "neutralized":
+        if state == "partial" and target.accept_partial:
+            ctx.note("accept", f"{database} is partial", "accept_partial is set for this target")
+        elif state != "neutralized":
             raise FlowError(f"{database} is {state.replace('_', ' ')} after neutralization (odoo-db state {state!r})")
 
 

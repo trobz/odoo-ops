@@ -81,7 +81,10 @@ instances:
         environment: acme18-staging          # ~/ops/acme18-staging/
         targets:
           - {database: alpha_staging, sql: neutralize_alpha_staging.sql}
-          - {database: beta_staging, sql: neutralize_beta_staging.sql}
+          - database: beta_staging
+            sql: neutralize_beta_staging.sql
+            # beta re-enables its mail crons on purpose (mail only reaches a catcher)
+            accept_partial: true
         schedule: {on_calendar: daily}
 
       - name: restore-staging
@@ -125,6 +128,9 @@ neutralize steps again, hashes of the instance code), `vacuumdb`,
 `odoo-db handover`, maintenance off. A neutralization that `odoo-db
 check-sensitive-information` does not report as `neutralized` stops the target
 before the handover, so Odoo never lists a copy that is not neutralized.
+A neutralize target with `accept_partial: true` also lets `partial` through
+(never `not_neutralized`): use it for a copy that keeps some surfaces live on
+purpose, and say why in a comment next to it.
 
 Restore flows need `odoo-db restore --no-handover --no-input` and `odoo-db
 handover`.
