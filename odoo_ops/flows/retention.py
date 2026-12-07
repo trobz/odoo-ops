@@ -6,8 +6,9 @@ host (the dumps of its ``backup-dump`` flow) and a backup host (the copies an
 never delete).
 
 ``backup-warden`` keeps the newest N dumps of each period, so a backup that
-stopped leaves its last dumps in place. ``.part`` files are excluded: a dump
-in progress is never a candidate for deletion.
+stopped leaves its last dumps in place. ``.part`` files are excluded from
+deletion; a dump in progress still takes the newest slot of its period, so
+run retention away from the dumps.
 """
 
 from __future__ import annotations
@@ -50,7 +51,9 @@ def run(ctx: Context, flow: Flow, opts: Options) -> None:
     try:
         with os.fdopen(fd, "w") as f:
             f.write(warden_ini(flow))
-        cmd: list[str | Path] = ["backup-warden", "--config", ini, "--no-update-check"]
+        # no --no-update-check: backup-warden refuses it next to --config,
+        # and has no ini setting for it
+        cmd: list[str | Path] = ["backup-warden", "--config", ini]
         note = "keep " + ", ".join(f"{k} {v}" for k, v in flow.keep.items() if v)
         if ctx.dry_run:
             # Without --delete backup-warden only reports: run it for real to

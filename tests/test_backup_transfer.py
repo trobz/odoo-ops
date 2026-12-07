@@ -47,6 +47,7 @@ def test_retention_runs_backup_warden_on_the_backup_directory(host, monkeypatch)
     warden = [c for c in host.calls() if c[0] == "backup-warden"]
     assert len(warden) == 1
     assert "--delete" in warden[0]
+    assert "--no-update-check" not in warden[0]  # refused by backup-warden next to --config
     assert "keep hourly 24, daily 6, weekly 4" in result.output
     assert not any(c[:2] == ["odoo-db", "dump"] for c in host.calls())
 
