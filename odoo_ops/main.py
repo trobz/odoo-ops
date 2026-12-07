@@ -101,10 +101,12 @@ def _table(headers: list[str], rows: list[list[str]]) -> None:
 
 
 def _targets(flow: Flow) -> str:
-    if flow.type == "backup":
+    if flow.type == "backup-dump":
         return f"{len(flow.databases)} dbs" if flow.databases else "all dbs"
-    if flow.type == "transfer":
+    if flow.type == "backup-transfer":
         return f"{len(flow.destinations)} hosts"
+    if flow.type == "backup-retention":
+        return "1 dir"
     if flow.type == "metrics":
         return f"{len(flow.collect)} coll."
     return str(len(flow.targets))
@@ -307,7 +309,7 @@ def status(flow_ref: Annotated[str, typer.Argument(metavar="FLOW")]) -> None:
         _table(["STARTED", "RESULT", "DURATION", "LOG"], rows)
     else:
         typer.echo("no runs yet")
-    if flow.type == "backup":
+    if flow.type == "backup-dump":
         typer.echo("")
         rows = []
         for database in backup.backed_up_databases(flow):

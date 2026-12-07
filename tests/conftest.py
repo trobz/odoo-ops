@@ -197,20 +197,19 @@ def staging_host(host: Host, **restore_overrides) -> dict:
 
 
 def production_host(host: Host) -> dict:
-    """A production host: backup, transfer, offsite, metrics."""
+    """A production host: backup, transfer, offsite, metrics, retention."""
     return {
         "instances": {
             "odoo-acme18-production": {
                 "flows": [
                     {
                         "name": "backup",
-                        "type": "backup",
+                        "type": "backup-dump",
                         "schedule": {"on_calendar": "hourly", "randomized_delay": "5min"},
-                        "retention": {"hourly": 24, "daily": 6, "weekly": 4, "delete": True},
                     },
                     {
                         "name": "transfer-staging",
-                        "type": "transfer",
+                        "type": "backup-transfer",
                         "mode": "latest",
                         "backup": "backup",
                         "max_age": "2h",
@@ -222,7 +221,7 @@ def production_host(host: Host) -> dict:
                     },
                     {
                         "name": "offsite",
-                        "type": "transfer",
+                        "type": "backup-transfer",
                         "mode": "offsite",
                         "backup": "backup",
                         "filestore": str(host.home / "odoo-acme18-production/data/filestore"),
@@ -237,6 +236,14 @@ def production_host(host: Host) -> dict:
                             {"backups": "backup"},
                             {"odoo-db": {"commands": ["list", "crons"]}},
                         ],
+                    },
+                    {
+                        "name": "retention",
+                        "type": "backup-retention",
+                        "backup": "backup",
+                        "keep": {"hourly": 24, "daily": 6, "weekly": 4},
+                        "delete": True,
+                        "schedule": {"on_calendar": "*:30"},
                     },
                 ]
             }

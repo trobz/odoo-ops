@@ -1,7 +1,7 @@
 # odoo-ops
 
-Run the ops flows of an Odoo host — backup, transfer, restore, neutralize and
-metrics — declared in one config file, on top of
+Run the ops flows of an Odoo host — backup dumps, retention and transfers,
+restore, neutralize and metrics — declared in one config file, on top of
 [`odoo-db`](https://github.com/trobz/odoo-db).
 
 - `odoo-ops list` shows every flow with its last and next run.
@@ -40,15 +40,21 @@ instances:
   odoo-acme18-production:          # instance name = PostgreSQL role = ~/<instance>/
     flows:
       - name: backup
-        type: backup
+        type: backup-dump
         databases: []              # empty = every database owned by the instance role
         exclude: []
         # directory: ~/odoo-acme18-production/backup   (default)
         schedule: {on_calendar: hourly, randomized_delay: 5min}
-        retention: {hourly: 24, daily: 6, weekly: 4, delete: true}   # backup-warden
+
+      - name: retention
+        type: backup-retention     # backup-warden on the dumps of a backup-dump flow
+        backup: backup             # or `directory:` (e.g. copies on a backup host)
+        keep: {hourly: 24, daily: 6, weekly: 4}   # periods left out keep 0
+        delete: true               # without it, only reports what it would delete
+        schedule: {on_calendar: "*:30"}
 
       - name: transfer-staging
-        type: transfer
+        type: backup-transfer
         mode: latest               # newest dump of each database, under a stable name
         backup: backup
         max_age: 2h                # refuse older dumps: the backup is broken
@@ -57,7 +63,7 @@ instances:
         schedule: {on_calendar: "00:45"}
 
       - name: offsite
-        type: transfer
+        type: backup-transfer
         mode: offsite              # every dump + dated filestore snapshots, never deletes
         backup: backup
         filestore: ~/odoo-acme18-production/data/filestore

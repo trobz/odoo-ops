@@ -17,7 +17,7 @@ from typing import Any
 import yaml
 
 DEFAULT_CONFIG = Path("~/ops/config.yml")
-FLOW_TYPES = ("backup", "transfer", "restore", "neutralize", "metrics")
+FLOW_TYPES = ("backup-dump", "backup-retention", "backup-transfer", "restore", "neutralize", "metrics")
 NAME_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
 DURATION_RE = re.compile(r"^\s*(\d+)\s*(s|sec|m|min|h|d|w)?\s*$")
 DURATION_UNITS = {None: 1, "s": 1, "sec": 1, "m": 60, "min": 60, "h": 3600, "d": 86400, "w": 604800}
@@ -95,14 +95,17 @@ class Flow:
     description: str = ""
     schedule: Schedule | None = None
     environment: str | None = None
-    # backup
+    # backup-dump
     databases: list[str] = field(default_factory=list)
     exclude: list[str] = field(default_factory=list)
-    directory: Path | None = None
-    retention: dict[str, Any] = field(default_factory=dict)
-    # transfer
+    directory: Path | None = None  # backup-dump; backup-retention without `backup`
+    # backup-retention
+    keep: dict[str, int] = field(default_factory=dict)
+    delete: bool = False
+    subdirectories: bool = True
+    # backup-transfer
     mode: str = "latest"
-    backup: str = ""
+    backup: str = ""  # backup-transfer, backup-retention: a backup-dump flow
     max_age: int | None = None
     filestore: Path | None = None
     destinations: list[Destination] = field(default_factory=list)
@@ -247,13 +250,44 @@ def _name(value: Any, where: str) -> str:
 
 COMMON_KEYS = {"name", "type", "description", "schedule"}
 FLOW_KEYS = {
-    "backup": COMMON_KEYS | {"databases", "exclude", "directory", "retention"},
-    "transfer": COMMON_KEYS | {"mode", "backup", "databases", "max_age", "filestore", "destinations"},
+    "backup-dump": COMMON_KEYS | {"databases", "exclude", "directory"},
+    "backup-retention": COMMON_KEYS | {"backup", "directory", "subdirectories", "keep", "delete"},
+    "backup-transfer": COMMON_KEYS | {"mode", "backup", "databases", "max_age", "filestore", "destinations"},
     "restore": COMMON_KEYS | {"neutralize", "maintenance", "upgrade", "jobs", "targets", "environment"},
     "neutralize": COMMON_KEYS | {"environment", "targets"},
     "metrics": COMMON_KEYS | {"textfile_dir", "collect", "environment"},
 }
-RETENTION_KEYS = {"minutely", "hourly", "daily", "weekly", "monthly", "yearly", "delete"}
+KEEP_KEYS = ("minutely", "hourly", "daily", "weekly", "monthly", "yearly")
+
+
+def _bool(data: dict, key: str, where: str, default: bool) -> bool:
+    value = data.get(key, default)
+    if not isinstance(value, bool):
+        raise ConfigError(f"{where}.{key}: expected true or false")
+    return value
+
+
+def _retention(flow: Flow, data: dict, where: str) -> None:
+    if ("backup" in data) == ("directory" in data):
+        raise ConfigError(f"{where}: exactly one of `backup` (a backup-dump flow) or `directory`")
+    if "backup" in data:
+        flow.backup = str(data["backup"])
+        if "subdirectories" in data:
+            raise ConfigError(f"{where}.subdirectories: only with `directory`")
+    else:
+        flow.directory = _expand(str(data["directory"]))
+        flow.subdirectories = _bool(data, "subdirectories", where, True)
+    keep = _mapping(data.get("keep"), f"{where}.keep")
+    _check_keys(keep, set(KEEP_KEYS), f"{where}.keep")
+    if not keep:
+        raise ConfigError(f"{where}.keep: at least one count (" + ", ".join(KEEP_KEYS) + ")")
+    for k, v in keep.items():
+        if not isinstance(v, int) or isinstance(v, bool) or v < 0:
+            raise ConfigError(f"{where}.keep.{k}: expected a count (0 or more)")
+    # every count written out: backup-warden's own defaults (72 hourly, yearly
+    # forever, ...) must never apply to a period the config left out
+    flow.keep = {k: int(keep.get(k, 0)) for k in KEEP_KEYS}
+    flow.delete = _bool(data, "delete", where, False)
 
 
 def _schedule(data: Any, where: str) -> Schedule | None:
@@ -326,14 +360,13 @@ def _flow(instance: Instance, data: Any, where: str) -> Flow:  # noqa: C901
         schedule=_schedule(data.get("schedule"), f"{where}.schedule"),
         environment=data.get("environment"),
     )
-    if ftype == "backup":
+    if ftype == "backup-dump":
         flow.databases = _str_list(data.get("databases"), f"{where}.databases")
         flow.exclude = _str_list(data.get("exclude"), f"{where}.exclude")
         flow.directory = _expand(str(data.get("directory") or instance.home / "backup"))
-        retention = _mapping(data.get("retention"), f"{where}.retention")
-        _check_keys(retention, RETENTION_KEYS, f"{where}.retention")
-        flow.retention = retention
-    elif ftype == "transfer":
+    elif ftype == "backup-retention":
+        _retention(flow, data, where)
+    elif ftype == "backup-transfer":
         flow.mode = str(data.get("mode") or "latest")
         if flow.mode not in ("latest", "offsite"):
             raise ConfigError(f"{where}.mode: `latest` or `offsite`, got {flow.mode!r}")
@@ -415,10 +448,10 @@ def _link(config: Config) -> None:  # noqa: C901
     """Resolve and check every reference between flows."""
     for flow in config.all_flows():
         where = f"flow {flow.ref}"
-        if flow.type == "transfer":
+        if flow.type in ("backup-transfer", "backup-retention") and flow.backup:
             ref = flow.resolve_ref(flow.backup)
-            if ref.type != "backup":
-                raise ConfigError(f"{where}.backup: {ref.ref} is a {ref.type} flow, not a backup flow")
+            if ref.type != "backup-dump":
+                raise ConfigError(f"{where}.backup: {ref.ref} is a {ref.type} flow, not a backup-dump flow")
         elif flow.type == "restore" and flow.neutralize != "none":
             ref = flow.resolve_ref(flow.neutralize)
             if ref.type != "neutralize":
@@ -433,8 +466,8 @@ def _link(config: Config) -> None:  # noqa: C901
             for c in flow.collect:
                 if c.kind == "backups":
                     ref = flow.resolve_ref(c.backup)
-                    if ref.type != "backup":
-                        raise ConfigError(f"{where}.collect: {ref.ref} is a {ref.type} flow, not a backup flow")
+                    if ref.type != "backup-dump":
+                        raise ConfigError(f"{where}.collect: {ref.ref} is a {ref.type} flow, not a backup-dump flow")
                 if c.kind == "queries" and not flow.environment:
                     raise ConfigError(f"{where}: the `queries` collector needs an `environment`")
 

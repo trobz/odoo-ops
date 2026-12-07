@@ -128,7 +128,7 @@ def install(ctx: Context, config: Config) -> bool:
         "on" if linger else f"off: run `sudo loginctl enable-linger {user}` (timers only fire with it)",
     )
     for flow in config.all_flows():
-        if flow.type == "backup" and flow.schedule is not None and flow.directory is not None:
+        if flow.type == "backup-dump" and flow.schedule is not None and flow.directory is not None:
             ctx.mkdir(flow.directory)
     wanted = wanted_units(config, executable())
     existing = marked_units(config)

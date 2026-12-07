@@ -1,0 +1,66 @@
+"""``backup-retention``: apply a ``backup-warden`` policy to a directory of dumps.
+
+Separate from ``backup-dump`` so the same policy engine serves a production
+host (the dumps of its ``backup-dump`` flow) and a backup host (the copies an
+``offsite`` ``backup-transfer`` sent there, which production may add to but
+never delete).
+
+``backup-warden`` keeps the newest N dumps of each period, so a backup that
+stopped leaves its last dumps in place. ``.part`` files are excluded: a dump
+in progress is never a candidate for deletion.
+"""
+
+from __future__ import annotations
+
+import os
+import tempfile
+from pathlib import Path
+
+from ..config import Flow
+from ..context import Context
+from . import Options
+from . import backup as backup_flow
+
+
+def directory(flow: Flow) -> Path:
+    if flow.backup:
+        return backup_flow.directory(flow.resolve_ref(flow.backup))
+    assert flow.directory is not None  # noqa: S101
+    return flow.directory
+
+
+def subdirectories(flow: Flow) -> bool:
+    return True if flow.backup else flow.subdirectories
+
+
+def warden_ini(flow: Flow) -> str:
+    d = directory(flow)
+    section = f"{d}/*" if subdirectories(flow) else str(d)
+    lines = ["[main]", f"path = {d}", "source = local", "", f"[{section}]"]
+    lines += [f"{k} = {v}" for k, v in flow.keep.items()]
+    lines.append("exclude-list = *.part")
+    return "\n".join(lines) + "\n"
+
+
+def run(ctx: Context, flow: Flow, opts: Options) -> None:
+    d = directory(flow)
+    ctx.check(f"directory {d}", d.is_dir(), "present" if d.is_dir() else "missing")
+    fd, name = tempfile.mkstemp(prefix=f"odoo-ops-{flow.instance.name}-{flow.name}-", suffix=".ini")
+    ini = Path(name)
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(warden_ini(flow))
+        cmd: list[str | Path] = ["backup-warden", "--config", ini, "--no-update-check"]
+        note = "keep " + ", ".join(f"{k} {v}" for k, v in flow.keep.items() if v)
+        if ctx.dry_run:
+            # Without --delete backup-warden only reports: run it for real to
+            # show which dumps a real run would delete.
+            ctx.run([*cmd, "--print-deleted"], note=note + " (what would be deleted)", read_only=True)
+            return
+        if flow.delete:
+            cmd.append("--delete")
+        else:
+            note += " (report only: delete is off)"
+        ctx.run(cmd, note=note)
+    finally:
+        ini.unlink(missing_ok=True)

@@ -73,13 +73,13 @@ def test_neutralize_none_is_explicit(host):
 def test_reference_must_have_the_right_type(host):
     data = production_host(host)
     data["instances"]["odoo-acme18-production"]["flows"][1]["backup"] = "metrics"
-    with pytest.raises(ConfigError, match="not a backup flow"):
+    with pytest.raises(ConfigError, match="not a backup-dump flow"):
         load(host, data)
 
 
 def test_flow_names_unique_per_instance_and_ambiguous_on_host(host):
     data = production_host(host)
-    data["instances"]["odoo-acme18-hotfix"] = {"flows": [{"name": "backup", "type": "backup"}]}
+    data["instances"]["odoo-acme18-hotfix"] = {"flows": [{"name": "backup", "type": "backup-dump"}]}
     cfg = load(host, data)
     with pytest.raises(ConfigError, match=r"ambiguous.*odoo-acme18-hotfix/backup"):
         cfg.flow("backup")
@@ -87,7 +87,7 @@ def test_flow_names_unique_per_instance_and_ambiguous_on_host(host):
     # a reference inside an instance resolves in that instance
     assert cfg.flow("transfer-staging").resolve_ref("backup").instance.name == "odoo-acme18-production"
 
-    data["instances"]["odoo-acme18-hotfix"]["flows"].append({"name": "backup", "type": "backup"})
+    data["instances"]["odoo-acme18-hotfix"]["flows"].append({"name": "backup", "type": "backup-dump"})
     with pytest.raises(ConfigError, match="duplicate flow name"):
         load(host, data)
 
@@ -121,3 +121,30 @@ def test_parse_duration(value, seconds):
 def test_parse_duration_invalid():
     with pytest.raises(ConfigError):
         parse_duration("soon", "x")
+
+
+@pytest.mark.parametrize(
+    ("flow", "message"),
+    [
+        ({"keep": {"daily": 7}}, "exactly one of"),
+        ({"backup": "backup", "directory": "/x", "keep": {"daily": 7}}, "exactly one of"),
+        ({"backup": "backup"}, "at least one count"),
+        ({"backup": "backup", "keep": {"dayly": 7}}, "unknown key.*dayly"),
+        ({"backup": "backup", "keep": {"daily": -1}}, "expected a count"),
+        ({"backup": "backup", "keep": {"daily": 7}, "subdirectories": False}, "only with `directory`"),
+        ({"directory": "/x", "keep": {"daily": 7}, "delete": "yes"}, "expected true or false"),
+        ({"backup": "transfer-staging", "keep": {"daily": 7}}, "not a backup-dump flow"),
+    ],
+)
+def test_backup_retention_validation(host, flow, message):
+    data = production_host(host)
+    data["instances"]["odoo-acme18-production"]["flows"][-1] = {"name": "retention", "type": "backup-retention", **flow}
+    with pytest.raises(ConfigError, match=message):
+        load(host, data)
+
+
+def test_old_type_names_are_rejected(host):
+    data = production_host(host)
+    data["instances"]["odoo-acme18-production"]["flows"][0]["type"] = "backup"
+    with pytest.raises(ConfigError, match="backup-dump"):
+        load(host, data)

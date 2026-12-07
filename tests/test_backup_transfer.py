@@ -1,6 +1,9 @@
 import os
 import time
 
+from odoo_ops import config
+from odoo_ops.flows import retention, transfer
+
 from .conftest import production_host
 
 
@@ -10,7 +13,7 @@ def _setup(host, monkeypatch, dbs="alpha_production,beta_production"):
     return host.home / "odoo-acme18-production" / "backup"
 
 
-def test_backup_dumps_through_part_files_then_retention(host, monkeypatch):
+def test_backup_dumps_through_part_files(host, monkeypatch):
     backup_dir = _setup(host, monkeypatch)
     result = host.cli("start", "--foreground", "backup")
     assert result.exit_code == 0, result.output
@@ -22,12 +25,11 @@ def test_backup_dumps_through_part_files_then_retention(host, monkeypatch):
     dumps = [c for c in host.calls() if c[:2] == ["odoo-db", "dump"]]
     assert [c[2] for c in dumps] == ["alpha_production", "beta_production"]
     assert all(c[4].endswith(".pgdump.part") for c in dumps)
-    warden = [c for c in host.calls() if c[0] == "backup-warden"]
-    assert len(warden) == 1
-    assert "--delete" in warden[0]
+    # retention is a flow of its own
+    assert not any(c[0] == "backup-warden" for c in host.calls())
 
 
-def test_backup_failure_removes_part_and_still_applies_retention(host, monkeypatch):
+def test_backup_failure_removes_part(host, monkeypatch):
     backup_dir = _setup(host, monkeypatch)
     monkeypatch.setenv("FAKE_FAIL", "dump beta_production")
     result = host.cli("start", "--foreground", "backup")
@@ -35,18 +37,76 @@ def test_backup_failure_removes_part_and_still_applies_retention(host, monkeypat
     assert "dump failed for beta_production" in result.output
     assert not list((backup_dir / "beta_production").glob("*"))
     assert len(list((backup_dir / "alpha_production").glob("*.pgdump"))) == 1
-    assert any(c[0] == "backup-warden" for c in host.calls())
 
 
-def test_backup_dry_run_shows_what_retention_would_delete(host, monkeypatch):
-    _setup(host, monkeypatch)
-    result = host.cli("--dry-run", "start", "backup")
+def test_retention_runs_backup_warden_on_the_backup_directory(host, monkeypatch):
+    backup_dir = _setup(host, monkeypatch)
+    backup_dir.mkdir(parents=True)
+    result = host.cli("start", "--foreground", "retention")
+    assert result.exit_code == 0, result.output
+    warden = [c for c in host.calls() if c[0] == "backup-warden"]
+    assert len(warden) == 1
+    assert "--delete" in warden[0]
+    assert "keep hourly 24, daily 6, weekly 4" in result.output
+    assert not any(c[:2] == ["odoo-db", "dump"] for c in host.calls())
+
+
+def test_retention_dry_run_shows_what_would_be_deleted(host, monkeypatch):
+    _setup(host, monkeypatch).mkdir(parents=True)
+    result = host.cli("--dry-run", "start", "retention")
     assert result.exit_code == 0, result.output
     warden = [c for c in host.calls() if c[0] == "backup-warden"]
     assert len(warden) == 1
     assert "--print-deleted" in warden[0]
     assert "--delete" not in warden[0]
-    assert not any(c[:2] == ["odoo-db", "dump"] for c in host.calls())
+
+
+def test_retention_without_delete_only_reports(host, monkeypatch):
+    data = production_host(host)
+    data["instances"]["odoo-acme18-production"]["flows"][-1]["delete"] = False
+    host.write_config(data)
+    (host.home / "odoo-acme18-production" / "backup").mkdir(parents=True)
+    result = host.cli("start", "--foreground", "retention")
+    assert result.exit_code == 0, result.output
+    warden = [c for c in host.calls() if c[0] == "backup-warden"]
+    assert "--delete" not in warden[0]
+    assert "report only" in result.output
+
+
+def test_retention_missing_directory_fails(host, monkeypatch):
+    _setup(host, monkeypatch)
+    result = host.cli("start", "--foreground", "retention")
+    assert result.exit_code == 1
+    assert "missing" in result.output
+    assert not any(c[0] == "backup-warden" for c in host.calls())
+
+
+def test_warden_ini_writes_every_count_and_excludes_part_files(host):
+    host.write_config(production_host(host))
+    cfg = config.load(host.config_path)
+    ini = retention.warden_ini(cfg.flow("retention"))
+    d = host.home / "odoo-acme18-production" / "backup"
+    assert f"[{d}/*]" in ini  # one rotation per database directory
+    # periods the config left out are 0, never backup-warden's own defaults
+    for line in ("minutely = 0", "hourly = 24", "daily = 6", "weekly = 4", "monthly = 0", "yearly = 0"):
+        assert line in ini
+    assert "exclude-list = *.part" in ini
+
+
+def test_warden_ini_for_a_directory_without_subdirectories(host):
+    data = production_host(host)
+    data["instances"]["odoo-acme18-production"]["flows"].append({
+        "name": "retention-filestore",
+        "type": "backup-retention",
+        "directory": "~/copies/filestore",
+        "subdirectories": False,
+        "keep": {"daily": 8},
+    })
+    host.write_config(data)
+    flow = config.load(host.config_path).flow("retention-filestore")
+    ini = retention.warden_ini(flow)
+    assert f"[{host.home / 'copies/filestore'}]" in ini
+    assert flow.delete is False
 
 
 def _dump(backup_dir, db, stamp, age=0, part=False):
@@ -125,3 +185,8 @@ def test_offsite_never_deletes_and_links_snapshots(host, monkeypatch):
     assert host.cli("start", "--foreground", "offsite").exit_code == 0
     second = [c for c in host.calls() if c[0] == "rsync"]
     assert "--link-dest=../2026-12-01" in second[1]
+
+
+def test_offsite_destination_path_keeps_its_leading_slash():
+    assert transfer._join("/srv/copies/acme", "backup") == "/srv/copies/acme/backup"
+    assert transfer._join("copies/acme/", "backup") == "copies/acme/backup"

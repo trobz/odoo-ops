@@ -1,4 +1,4 @@
-"""``transfer``: push dumps to other hosts over ``rsync`` + SSH.
+"""``backup-transfer``: push dumps to other hosts over ``rsync`` + SSH.
 
 - ``latest``: the newest complete dump of each database, checked with
   ``pg_restore -l`` and refused when older than ``max_age``, under a stable
@@ -39,7 +39,10 @@ def remote(dest: Destination, path: str) -> str:
 
 
 def _join(*parts: str) -> str:
-    return "/".join(p.strip("/") for p in parts if p.strip("/"))
+    joined = "/".join(p.strip("/") for p in parts if p.strip("/"))
+    # an absolute destination path stays absolute; a relative one is relative
+    # to the remote home (or to the rrsync root)
+    return "/" + joined if parts and parts[0].startswith("/") else joined
 
 
 def destinations(flow: Flow, opts: Options) -> list[Destination]:

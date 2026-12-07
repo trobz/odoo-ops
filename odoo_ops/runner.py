@@ -13,11 +13,12 @@ from types import FrameType
 from . import __version__, runlog
 from .config import Flow
 from .context import Context, FlowError
-from .flows import Options, backup, metrics, neutralize, restore, transfer
+from .flows import Options, backup, metrics, neutralize, restore, retention, transfer
 
 RUNNERS = {
-    "backup": backup.run,
-    "transfer": transfer.run,
+    "backup-dump": backup.run,
+    "backup-retention": retention.run,
+    "backup-transfer": transfer.run,
     "restore": restore.run,
     "neutralize": neutralize.run,
     "metrics": metrics.run,
@@ -27,9 +28,10 @@ RUNNERS = {
 ACCEPTED = {
     "restore": {"only", "except", "no_maintenance"},
     "neutralize": {"only", "except"},
-    "backup": {"only"},
+    "backup-dump": {"only"},
+    "backup-retention": set(),
     "metrics": {"only", "stdout"},
-    "transfer": {"only", "to"},
+    "backup-transfer": {"only", "to"},
 }
 
 
@@ -53,7 +55,7 @@ def check_options(flow: Flow, opts: Options) -> None:
 
 def held_databases(ctx: Context, flow: Flow, opts: Options) -> list[str]:
     """Databases a run of this flow holds, so no other flow touches them meanwhile."""
-    if flow.type == "backup":
+    if flow.type == "backup-dump":
         return backup.databases(ctx, flow, opts)
     if flow.type == "restore":
         return [t.database for t in restore.selected(flow, opts)]

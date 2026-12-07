@@ -155,7 +155,9 @@ def test_metrics_stdout_and_file(host, monkeypatch):
 
     out = host.cli("start", "--foreground", "metrics", "--stdout")
     assert out.exit_code == 0, out.output
-    assert 'odoo_ops_flow_last_result{instance="odoo-acme18-production",flow="backup",type="backup"} 1' in out.output
+    assert (
+        'odoo_ops_flow_last_result{instance="odoo-acme18-production",flow="backup",type="backup-dump"} 1' in out.output
+    )
     assert (
         'odoo_ops_backup_count{instance="odoo-acme18-production",flow="backup",database="alpha_production"} 2'
         in out.output

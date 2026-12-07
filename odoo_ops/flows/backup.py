@@ -1,14 +1,13 @@
-"""``backup``: ``odoo-db dump`` each database, then apply retention with ``backup-warden``.
+"""``backup-dump``: ``odoo-db dump`` each database.
 
 Each dump is written to ``<file>.part`` and renamed once ``odoo-db dump``
 succeeded, so a dump in progress never looks like a finished one to a
-``transfer`` flow listing the directory.
+``backup-transfer`` or ``backup-retention`` flow listing the directory.
+Retention is a flow of its own (``backup-retention``).
 """
 
 from __future__ import annotations
 
-import os
-import tempfile
 from datetime import datetime
 from pathlib import Path
 
@@ -54,13 +53,6 @@ def backed_up_databases(flow: Flow) -> list[str]:
     return sorted(p.name for p in d.iterdir() if p.is_dir())
 
 
-def warden_ini(flow: Flow) -> str:
-    d = directory(flow)
-    lines = ["[main]", f"path = {d}", "source = local", "", f"[{d}/*]"]
-    lines += [f"{k} = {v}" for k, v in flow.retention.items() if k != "delete"]
-    return "\n".join(lines) + "\n"
-
-
 def run(ctx: Context, flow: Flow, opts: Options) -> None:
     dbs = databases(ctx, flow, opts)
     ctx.check("databases to dump", bool(dbs), ", ".join(dbs) or "none")
@@ -78,27 +70,5 @@ def run(ctx: Context, flow: Flow, opts: Options) -> None:
             if part.exists():
                 ctx.remove(part, note="incomplete dump")
             failed.append(database)
-    if flow.retention:
-        _retention(ctx, flow)
     if failed:
         raise FlowError(f"dump failed for {', '.join(failed)}")
-
-
-def _retention(ctx: Context, flow: Flow) -> None:
-    fd, name = tempfile.mkstemp(prefix=f"odoo-ops-{flow.instance.name}-{flow.name}-", suffix=".ini")
-    ini = Path(name)
-    try:
-        with os.fdopen(fd, "w") as f:
-            f.write(warden_ini(flow))
-        cmd: list[str | Path] = ["backup-warden", "--config", ini, "--no-update-check"]
-        note = "retention: " + ", ".join(f"{k} {v}" for k, v in flow.retention.items() if k != "delete")
-        if ctx.dry_run:
-            # Without --delete backup-warden only reports: run it for real to
-            # show which dumps a real run would delete.
-            ctx.run([*cmd, "--print-deleted"], note=note + " (what would be deleted)", read_only=True)
-            return
-        if flow.retention.get("delete"):
-            cmd.append("--delete")
-        ctx.run(cmd, note=note)
-    finally:
-        ini.unlink(missing_ok=True)
