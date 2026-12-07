@@ -9,6 +9,7 @@ license = "AGPL-3.0"
 license-files = ["LICENSE"]
 
 dependencies = [
+    "pyyaml>=6",
     "typer>=0.20",
 ]
 
