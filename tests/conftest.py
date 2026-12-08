@@ -60,7 +60,10 @@ elif name == "odoo-db" and "prometheus" in argv:
 elif name == "odoo-addons-path":
     print(f"{{argv[1]}}/odoo/addons,{{argv[1]}}/addons")
 elif name == "loginctl":
-    print(os.environ.get("FAKE_LINGER", "yes"))
+    if "--value" in argv:  # not known to systemd < 230 (Ubuntu 16.04)
+        print("loginctl: unrecognized option '--value'", file=sys.stderr)
+        sys.exit(1)
+    print("Linger=" + os.environ.get("FAKE_LINGER", "yes"))
 elif name == "systemctl" and "is-enabled" in argv:
     print("disabled")
     sys.exit(1)

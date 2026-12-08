@@ -105,17 +105,22 @@ def systemctl(*args: str, check: bool = True, capture: bool = True) -> subproces
 
 
 def linger_enabled() -> bool:
+    """Whether linger is on for the current user.
+
+    Reads the ``Linger=yes`` line rather than passing ``--value``, which
+    loginctl only knows from systemd 230 (Ubuntu 16.04 has 229 and rejects it).
+    """
     user = os.environ.get("USER") or os.environ.get("LOGNAME") or ""
     try:
         out = subprocess.run(  # noqa: S603
-            ["loginctl", "show-user", user, "--property=Linger", "--value"],  # noqa: S607
+            ["loginctl", "show-user", user, "--property=Linger"],  # noqa: S607
             capture_output=True,
             text=True,
             check=False,
         )
     except FileNotFoundError:
         return False
-    return out.stdout.strip() == "yes"
+    return "Linger=yes" in out.stdout.split()
 
 
 def install(ctx: Context, config: Config) -> bool:
