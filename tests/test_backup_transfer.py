@@ -202,3 +202,25 @@ def test_offsite_never_deletes_and_links_snapshots(host, monkeypatch):
 def test_offsite_destination_path_keeps_its_leading_slash():
     assert transfer._join("/srv/copies/acme", "backup") == "/srv/copies/acme/backup"
     assert transfer._join("copies/acme/", "backup") == "copies/acme/backup"
+
+
+def test_backup_passes_client_options(host, monkeypatch):
+    data = production_host(host)
+    flow = data["instances"]["odoo-acme18-production"]["flows"][0]
+    flow["pg_bin_dir"] = "/usr/lib/postgresql/14/bin"
+    flow["subscriptions"] = False
+    host.write_config(data)
+    monkeypatch.setenv("FAKE_DBS", "alpha_production")
+    result = host.cli("start", "--foreground", "backup")
+    assert result.exit_code == 0, result.output
+    (dump,) = [c for c in host.calls() if c[:2] == ["odoo-db", "dump"]]
+    assert dump[5:] == ["--force", "--pg-bin-dir", "/usr/lib/postgresql/14/bin", "--no-subscriptions"]
+
+
+def test_backup_leaves_client_choice_to_odoo_db(host, monkeypatch):
+    _setup(host, monkeypatch, dbs="alpha_production")
+    result = host.cli("start", "--foreground", "backup")
+    assert result.exit_code == 0, result.output
+    (dump,) = [c for c in host.calls() if c[:2] == ["odoo-db", "dump"]]
+    assert "--pg-bin-dir" not in dump
+    assert not any("subscriptions" in a for a in dump)

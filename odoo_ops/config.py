@@ -99,6 +99,8 @@ class Flow:
     databases: list[str] = field(default_factory=list)
     exclude: list[str] = field(default_factory=list)
     directory: Path | None = None  # backup-dump; backup-retention without `backup`
+    pg_bin_dir: Path | None = None  # backup-dump: odoo-db dump --pg-bin-dir (default: odoo-db's choice)
+    subscriptions: bool | None = None  # backup-dump: odoo-db dump --[no-]subscriptions (default: odoo-db's)
     # backup-retention
     keep: dict[str, int] = field(default_factory=dict)
     delete: bool = False
@@ -250,7 +252,7 @@ def _name(value: Any, where: str) -> str:
 
 COMMON_KEYS = {"name", "type", "description", "schedule"}
 FLOW_KEYS = {
-    "backup-dump": COMMON_KEYS | {"databases", "exclude", "directory"},
+    "backup-dump": COMMON_KEYS | {"databases", "exclude", "directory", "pg_bin_dir", "subscriptions"},
     "backup-retention": COMMON_KEYS | {"backup", "directory", "subdirectories", "keep", "delete"},
     "backup-transfer": COMMON_KEYS | {"mode", "backup", "databases", "max_age", "filestore", "destinations"},
     "restore": COMMON_KEYS | {"neutralize", "maintenance", "upgrade", "jobs", "max_age", "targets", "environment"},
@@ -364,6 +366,10 @@ def _flow(instance: Instance, data: Any, where: str) -> Flow:  # noqa: C901
         flow.databases = _str_list(data.get("databases"), f"{where}.databases")
         flow.exclude = _str_list(data.get("exclude"), f"{where}.exclude")
         flow.directory = _expand(str(data.get("directory") or instance.home / "backup"))
+        if data.get("pg_bin_dir") is not None:
+            flow.pg_bin_dir = _expand(str(data["pg_bin_dir"]))
+        if data.get("subscriptions") is not None:
+            flow.subscriptions = _bool(data, "subscriptions", where, False)
     elif ftype == "backup-retention":
         _retention(flow, data, where)
     elif ftype == "backup-transfer":

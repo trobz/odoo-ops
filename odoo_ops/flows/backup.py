@@ -8,6 +8,7 @@ Retention is a flow of its own (``backup-retention``).
 
 from __future__ import annotations
 
+import os
 from datetime import datetime
 from pathlib import Path
 
@@ -53,6 +54,20 @@ def backed_up_databases(flow: Flow) -> list[str]:
     return sorted(p.name for p in d.iterdir() if p.is_dir())
 
 
+def dump_command(flow: Flow, database: str, part: Path) -> list[str | os.PathLike[str]]:
+    """``odoo-db dump`` of one database, with the flow's client options when set.
+
+    Left unset, odoo-db picks the pg_dump of the server's major version and
+    leaves subscriptions out with pg_dump 10+ (needed behind PgBouncer).
+    """
+    cmd: list[str | os.PathLike[str]] = ["odoo-db", "dump", database, "--file", part, "--force"]
+    if flow.pg_bin_dir is not None:
+        cmd += ["--pg-bin-dir", flow.pg_bin_dir]
+    if flow.subscriptions is not None:
+        cmd.append("--subscriptions" if flow.subscriptions else "--no-subscriptions")
+    return cmd
+
+
 def run(ctx: Context, flow: Flow, opts: Options) -> None:
     dbs = databases(ctx, flow, opts)
     ctx.check("databases to dump", bool(dbs), ", ".join(dbs) or "none")
@@ -63,7 +78,7 @@ def run(ctx: Context, flow: Flow, opts: Options) -> None:
         final = target_dir / f"{database}_{datetime.now().strftime(DUMP_STAMP)}{DUMP_SUFFIX}"
         part = final.with_name(final.name + ".part")
         try:
-            ctx.run(["odoo-db", "dump", database, "--file", part, "--force"])
+            ctx.run(dump_command(flow, database, part))
             ctx.rename(part, final)
         except FlowError as e:
             ctx.line(f"error: {e}")

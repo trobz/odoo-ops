@@ -148,3 +148,21 @@ def test_old_type_names_are_rejected(host):
     data["instances"]["odoo-acme18-production"]["flows"][0]["type"] = "backup"
     with pytest.raises(ConfigError, match="backup-dump"):
         load(host, data)
+
+
+def test_backup_dump_client_options(host):
+    data = production_host(host)
+    cfg = load(host, data)
+    assert cfg.flow("backup").pg_bin_dir is None
+    assert cfg.flow("backup").subscriptions is None
+
+    flow = data["instances"]["odoo-acme18-production"]["flows"][0]
+    flow["pg_bin_dir"] = "/usr/lib/postgresql/14/bin"
+    flow["subscriptions"] = True
+    cfg = load(host, data)
+    assert str(cfg.flow("backup").pg_bin_dir) == "/usr/lib/postgresql/14/bin"
+    assert cfg.flow("backup").subscriptions is True
+
+    flow["subscriptions"] = "no"
+    with pytest.raises(ConfigError, match=r"subscriptions: expected true or false"):
+        load(host, data)

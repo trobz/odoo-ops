@@ -44,6 +44,8 @@ instances:
         databases: []              # empty = every database owned by the instance role
         exclude: []
         # directory: ~/odoo-acme18-production/backup   (default)
+        # pg_bin_dir: /usr/lib/postgresql/14/bin   (default: the server's major version, when installed)
+        # subscriptions: false   (default: left out with pg_dump 10+, needed behind PgBouncer)
         schedule: {on_calendar: hourly, randomized_delay: 5min}
 
       - name: retention
