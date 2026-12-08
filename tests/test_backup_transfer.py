@@ -133,6 +133,8 @@ def test_transfer_latest_sends_newest_complete_dump(host, monkeypatch):
     assert rsyncs[0][-1] == "odoo@staging.example:alpha_production_latest.pgdump"
     assert "ssh -o BatchMode=yes -p 2222 -i" in rsyncs[0][rsyncs[0].index("-e") + 1]
     assert "StrictHostKeyChecking" not in " ".join(rsyncs[0])
+    # private on arrival, also when the file is already there
+    assert {"--perms", "--chmod=F600"} <= set(rsyncs[0])
     assert any(c[:2] == ["pg_restore", "-l"] for c in host.calls())
 
 

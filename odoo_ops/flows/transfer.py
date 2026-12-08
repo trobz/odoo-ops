@@ -119,6 +119,9 @@ def run_latest(ctx: Context, flow: Flow, opts: Options) -> None:
                 ctx.run([
                     "rsync",
                     "--times",
+                    # --perms: without it --chmod only applies to new files,
+                    # and a dump already on the destination keeps its mode
+                    "--perms",
                     "--chmod=F600",
                     "-e",
                     ssh_command(dest),
