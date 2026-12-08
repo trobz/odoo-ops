@@ -9,12 +9,13 @@ not list it, and starting the flow again restores over it.
 
 from __future__ import annotations
 
+import time
 from datetime import datetime
 from pathlib import Path
 
 from .. import pg
 from ..config import Flow, Target
-from ..context import Context, FlowError, human_size
+from ..context import Context, FlowError, human_age, human_size
 from . import Options
 from . import neutralize as neutralize_flow
 
@@ -51,14 +52,21 @@ def run(ctx: Context, flow: Flow, opts: Options) -> None:
         raise FlowError(f"restore failed for {', '.join(failed)}")
 
 
-def _checks(ctx: Context, flow: Flow, target: Target, neutralize: Flow | None) -> Path:
+def _checks(ctx: Context, flow: Flow, target: Target, neutralize: Flow | None, opts: Options) -> Path:
     dump = dump_path(flow, target)
-    if dump.is_file():
-        st = dump.stat()
-        when = datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M")
-        ctx.check(f"dump {dump}", True, f"present, {human_size(st.st_size)}, {when}")
-    else:
+    if not dump.is_file():
         ctx.check(f"dump {dump}", False, "missing")
+    st = dump.stat()
+    when = datetime.fromtimestamp(st.st_mtime).strftime("%Y-%m-%d %H:%M")
+    age = time.time() - st.st_mtime
+    detail = f"present, {human_size(st.st_size)}, {when}, {human_age(age)} old"
+    if flow.max_age is not None and age > flow.max_age:
+        # A stale dump means its transfer stopped: refuse it rather than
+        # restore old data without anyone noticing.
+        if not opts.ignore_max_age:
+            ctx.check(f"dump {dump}", False, f"{detail}, older than max_age {human_age(flow.max_age)}")
+        detail += f", older than max_age {human_age(flow.max_age)} (--ignore-max-age)"
+    ctx.check(f"dump {dump}", True, detail)
     if neutralize is not None:
         covered = any(t.database == target.database for t in neutralize.targets)
         ctx.check(f"neutralize flow {neutralize.ref} covers {target.database}", covered, "yes" if covered else "no")
@@ -103,7 +111,7 @@ def _upgrade(ctx: Context, flow: Flow, target: Target, neutralize: Flow | None) 
 
 def restore_target(ctx: Context, flow: Flow, target: Target, opts: Options) -> None:
     neutralize = neutralize_ref(flow)
-    dump = _checks(ctx, flow, target, neutralize)
+    dump = _checks(ctx, flow, target, neutralize, opts)
     role = flow.instance.role
     maintenance = flow.maintenance and not opts.no_maintenance
     flag = maintenance_flag(flow, target)

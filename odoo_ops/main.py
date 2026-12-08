@@ -186,10 +186,20 @@ def start(
     no_maintenance: Annotated[bool, typer.Option("--no-maintenance", help="restore: no maintenance mode.")] = False,
     to: Annotated[list[str] | None, typer.Option("--to", help="transfer: only this destination host.")] = None,
     stdout: Annotated[bool, typer.Option("--stdout", help="metrics: print instead of writing the file.")] = False,
+    ignore_max_age: Annotated[
+        bool, typer.Option("--ignore-max-age", help="restore, transfer: use a dump older than max_age.")
+    ] = False,
 ) -> None:
     """Run a flow now, in a systemd unit, and follow its log."""
     flow = _flow(flow_ref)
-    opts = Options(only=only or [], except_=except_ or [], no_maintenance=no_maintenance, to=to or [], stdout=stdout)
+    opts = Options(
+        only=only or [],
+        except_=except_ or [],
+        no_maintenance=no_maintenance,
+        to=to or [],
+        stdout=stdout,
+        ignore_max_age=ignore_max_age,
+    )
     if state.dry_run:
         raise typer.Exit(runner.dry_run(flow, opts, state.output_format))
     if foreground:

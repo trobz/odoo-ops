@@ -97,6 +97,7 @@ instances:
         type: restore
         neutralize: neutralize-staging       # required: a neutralize flow, or `none`
         maintenance: true
+        max_age: 6h                          # refuse older dumps: their transfer stopped
         upgrade:
           baseline_addons: ~/odoo-acme18-production   # hashes of the code the dump comes from
         targets:
@@ -127,6 +128,11 @@ odoo-ops install
 real (they only read), so a dry run also tells whether the real run could start.
 
 ## Restore steps
+
+A dump older than the flow's `max_age` fails its target before maintenance
+goes on: the copy keeps its current data, and the run fails instead of
+restoring old data unnoticed. `start --ignore-max-age` restores it anyway, as
+it sends one with a `latest` `backup-transfer`.
 
 Per target: maintenance on, `odoo-db restore --no-handover`, the neutralize
 flow's steps, `click-odoo-update` (hashes of the baseline code, update, the

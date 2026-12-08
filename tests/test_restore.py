@@ -1,4 +1,6 @@
 import json
+import os
+import time
 
 import pytest
 
@@ -165,6 +167,63 @@ def test_no_maintenance_option(host):
     result = host.cli("start", "--foreground", "restore-staging", "--only", "beta", "--no-maintenance")
     assert result.exit_code == 0, result.output
     assert "sudo" not in _seq(host)
+
+
+def _age_dump(host, db, seconds):
+    p = host.ops / "dumps" / f"{db}.pgdump"
+    t = time.time() - seconds
+    os.utime(p, (t, t))
+
+
+def test_stale_dump_fails_its_target_before_maintenance(host):
+    _setup(host, max_age="6h", upgrade=False)
+    _age_dump(host, "beta_staging", 2 * 86400)
+    result = host.cli("start", "--foreground", "restore-staging")
+    assert result.exit_code == 1
+    assert "beta_staging.pgdump: present" in result.output
+    assert "older than max_age 6h00" in result.output
+    assert "restore failed for beta" in result.output
+    # alpha is restored; beta is not touched, not even put in maintenance
+    restored = [c[c.index("--db") + 1] for c in host.calls() if c[:2] == ["odoo-db", "restore"]]
+    assert restored == ["alpha_staging"]
+    assert "beta.maintenance" not in result.output
+
+
+def test_fresh_dump_passes_max_age(host):
+    _setup(host, max_age="6h", upgrade=False)
+    result = host.cli("--dry-run", "start", "restore-staging", "--only", "alpha")
+    assert result.exit_code == 0, result.output
+    assert "min old" in result.output
+    assert "older than max_age" not in result.output
+
+
+def test_ignore_max_age_restores_a_stale_dump(host):
+    _setup(host, max_age="6h", upgrade=False)
+    _age_dump(host, "beta_staging", 2 * 86400)
+    result = host.cli("start", "--foreground", "restore-staging", "--only", "beta", "--ignore-max-age")
+    assert result.exit_code == 0, result.output
+    assert "older than max_age 6h00 (--ignore-max-age)" in result.output
+    assert any(c[:2] == ["odoo-db", "restore"] for c in host.calls())
+
+
+def test_restore_without_max_age_takes_any_dump(host):
+    _setup(host, upgrade=False)
+    _age_dump(host, "beta_staging", 30 * 86400)
+    result = host.cli("start", "--foreground", "restore-staging", "--only", "beta")
+    assert result.exit_code == 0, result.output
+
+
+def test_restore_max_age_must_be_a_duration(host):
+    _setup(host, max_age="soon")
+    with pytest.raises(config.ConfigError, match="max_age: invalid duration"):
+        config.load(host.config_path)
+
+
+def test_ignore_max_age_is_not_an_option_of_neutralize(host):
+    _setup(host)
+    result = host.cli("start", "neutralize-staging", "--ignore-max-age")
+    assert result.exit_code == 1
+    assert "--ignore-max-age: not an option of a neutralize flow" in result.output
 
 
 def test_unknown_target(host):

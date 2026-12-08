@@ -147,6 +147,15 @@ def test_transfer_refuses_stale_dump(host, monkeypatch):
     assert not any(c[0] == "rsync" for c in host.calls())
 
 
+def test_transfer_ignore_max_age_sends_a_stale_dump(host, monkeypatch):
+    backup_dir = _setup(host, monkeypatch, dbs="alpha_production")
+    _dump(backup_dir, "alpha_production", "2026-12-01-00-00-00", age=3 * 86400)
+    result = host.cli("start", "--foreground", "transfer-staging", "--ignore-max-age")
+    assert result.exit_code == 0, result.output
+    assert "older than max_age 2h00 (--ignore-max-age)" in result.output
+    assert any(c[0] == "rsync" for c in host.calls())
+
+
 def test_transfer_one_destination_failing_does_not_stop_the_other(host, monkeypatch):
     backup_dir = _setup(host, monkeypatch, dbs="alpha_production")
     _dump(backup_dir, "alpha_production", "2026-12-03-13-00-00", age=60)

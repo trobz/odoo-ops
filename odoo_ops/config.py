@@ -253,7 +253,7 @@ FLOW_KEYS = {
     "backup-dump": COMMON_KEYS | {"databases", "exclude", "directory"},
     "backup-retention": COMMON_KEYS | {"backup", "directory", "subdirectories", "keep", "delete"},
     "backup-transfer": COMMON_KEYS | {"mode", "backup", "databases", "max_age", "filestore", "destinations"},
-    "restore": COMMON_KEYS | {"neutralize", "maintenance", "upgrade", "jobs", "targets", "environment"},
+    "restore": COMMON_KEYS | {"neutralize", "maintenance", "upgrade", "jobs", "max_age", "targets", "environment"},
     "neutralize": COMMON_KEYS | {"environment", "targets"},
     "metrics": COMMON_KEYS | {"textfile_dir", "collect", "environment"},
 }
@@ -407,6 +407,7 @@ def _flow(instance: Instance, data: Any, where: str) -> Flow:  # noqa: C901
         flow.neutralize = str(data["neutralize"])
         flow.maintenance = bool(data.get("maintenance", False))
         flow.jobs = int(data.get("jobs", 4))
+        flow.max_age = parse_duration(data["max_age"], f"{where}.max_age") if data.get("max_age") else None
         upgrade = data.get("upgrade", False)
         if upgrade is True:
             flow.upgrade = Upgrade()

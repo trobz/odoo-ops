@@ -26,12 +26,12 @@ RUNNERS = {
 
 # Options each flow type accepts (spec §5).
 ACCEPTED = {
-    "restore": {"only", "except", "no_maintenance"},
+    "restore": {"only", "except", "no_maintenance", "ignore_max_age"},
     "neutralize": {"only", "except"},
     "backup-dump": {"only"},
     "backup-retention": set(),
     "metrics": {"only", "stdout"},
-    "backup-transfer": {"only", "to"},
+    "backup-transfer": {"only", "to", "ignore_max_age"},
 }
 
 
@@ -46,6 +46,7 @@ def check_options(flow: Flow, opts: Options) -> None:
         "no_maintenance": opts.no_maintenance,
         "to": bool(opts.to),
         "stdout": opts.stdout,
+        "ignore_max_age": opts.ignore_max_age,
     }
     bad = [k for k, v in given.items() if v and k not in ACCEPTED[flow.type]]
     if bad:

@@ -20,7 +20,7 @@ from pathlib import Path
 
 from .. import runlog
 from ..config import Destination, Flow
-from ..context import Context, FlowError, fmt_cmd, human_size
+from ..context import Context, FlowError, fmt_cmd, human_age, human_size
 from . import Options
 from . import backup as backup_flow
 
@@ -75,28 +75,21 @@ def _databases(ctx: Context, flow: Flow, backup: Flow, opts: Options) -> list[st
     return dbs
 
 
-def _pick(ctx: Context, flow: Flow, backup: Flow, database: str) -> Path:
+def _pick(ctx: Context, flow: Flow, backup: Flow, database: str, opts: Options) -> Path:
     found = backup_flow.dumps(backup, database)
     if not found:
         ctx.check(f"newest dump of {database}", False, f"none in {backup_flow.directory(backup) / database}")
     dump = found[0]
     st = dump.stat()
     age = time.time() - st.st_mtime
-    detail = f"{dump.name}, {human_size(st.st_size)}, {_age(age)} old"
+    detail = f"{dump.name}, {human_size(st.st_size)}, {human_age(age)} old"
     if flow.max_age is not None and age > flow.max_age:
-        ctx.check(f"newest dump of {database}", False, f"{detail}, older than max_age {_age(flow.max_age)}")
+        if not opts.ignore_max_age:
+            ctx.check(f"newest dump of {database}", False, f"{detail}, older than max_age {human_age(flow.max_age)}")
+        detail += f", older than max_age {human_age(flow.max_age)} (--ignore-max-age)"
     ctx.check(f"newest dump of {database}", True, detail)
     ctx.run(["pg_restore", "-l", dump], read_only=True, capture=True, kind="check", note="dump is readable")
     return dump
-
-
-def _age(seconds: float) -> str:
-    seconds = int(seconds)
-    if seconds < 3600:
-        return f"{seconds // 60}min"
-    if seconds < 86400:
-        return f"{seconds // 3600}h{(seconds % 3600) // 60:02d}"
-    return f"{seconds // 86400}d{(seconds % 86400) // 3600}h"
 
 
 def run_latest(ctx: Context, flow: Flow, opts: Options) -> None:
@@ -108,7 +101,7 @@ def run_latest(ctx: Context, flow: Flow, opts: Options) -> None:
     for database in dbs:
         ctx.header(f"[{database}]")
         try:
-            dump = _pick(ctx, flow, backup, database)
+            dump = _pick(ctx, flow, backup, database, opts)
         except FlowError as e:
             ctx.line(f"error: [{database}] {e}")
             failed.append(database)

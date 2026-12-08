@@ -26,6 +26,15 @@ def fmt_cmd(cmd: Sequence[str | os.PathLike[str]]) -> str:
     return shlex.join(str(c) for c in cmd)
 
 
+def human_age(seconds: float) -> str:
+    seconds = int(seconds)
+    if seconds < 3600:
+        return f"{seconds // 60}min"
+    if seconds < 86400:
+        return f"{seconds // 3600}h{(seconds % 3600) // 60:02d}"
+    return f"{seconds // 86400}d{(seconds % 86400) // 3600}h"
+
+
 def human_size(n: float) -> str:
     for unit in ("B", "KB", "MB", "GB", "TB"):
         if n < 1024 or unit == "TB":

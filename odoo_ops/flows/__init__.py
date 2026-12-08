@@ -14,6 +14,7 @@ class Options:
     no_maintenance: bool = False
     to: list[str] = field(default_factory=list)
     stdout: bool = False
+    ignore_max_age: bool = False
 
     def select(self, keys: list[str], what: str) -> list[str]:
         from ..context import FlowError
@@ -36,6 +37,8 @@ class Options:
             args.append("--no-maintenance")
         if self.stdout:
             args.append("--stdout")
+        if self.ignore_max_age:
+            args.append("--ignore-max-age")
         return args
 
     def is_default(self) -> bool:
