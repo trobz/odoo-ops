@@ -1,5 +1,9 @@
 import os
+import re
 import time
+from fnmatch import fnmatch
+
+import pytest
 
 from odoo_ops import config
 from odoo_ops.flows import retention, transfer
@@ -87,11 +91,43 @@ def test_warden_ini_writes_every_count_and_excludes_part_files(host):
     cfg = config.load(host.config_path)
     ini = retention.warden_ini(cfg.flow("retention"))
     d = host.home / "odoo-acme18-production" / "backup"
-    assert f"[{d}/*]" in ini  # one rotation per database directory
+    assert f"[{d}/*/]" in ini  # one rotation per database directory
     # periods the config left out are 0, never backup-warden's own defaults
     for line in ("minutely = 0", "hourly = 24", "daily = 6", "weekly = 4", "monthly = 0", "yearly = 0"):
         assert line in ini
-    assert "exclude-list = *.part" in ini
+    # backup-warden reads option keys by attribute name: `exclude-list` is ignored
+    assert "exclude_list = *.part" in ini
+    assert f"timestamp_pattern = {retention.TIMESTAMP_PATTERN}" in ini
+
+
+def test_warden_section_walks_into_database_directories(host):
+    """backup-warden applies a section to paths matching ``<section>*``.
+
+    A database directory must not match (or a dated name like
+    ``x_20260616`` is taken as one backup), the dumps inside it must.
+    """
+    host.write_config(production_host(host))
+    ini = retention.warden_ini(config.load(host.config_path).flow("retention"))
+    d = host.home / "odoo-acme18-production" / "backup"
+    section = next(line[1:-1] for line in ini.splitlines() if line.startswith("[") and line != "[main]")
+    db_dir = d / "onesky_production_20260616"
+    assert not fnmatch(str(db_dir), f"{section}*")
+    assert fnmatch(str(db_dir / "onesky_production_20260616_2026-12-09-10-05-38.pgdump"), f"{section}*")
+
+
+@pytest.mark.parametrize(
+    ("name", "stamp"),
+    [
+        ("onesky_production_20260616_2026-12-09-10-05-38.pgdump", (2026, 12, 9, 10, 5, 38)),
+        ("tfa_2026-12-08-16-00-05.pgdump", (2026, 12, 8, 16, 0, 5)),
+        ("tfa_2026-12-08-16-00-05.pgdump.part", (2026, 12, 8, 16, 0, 5)),
+        ("2026-12-09", (2026, 12, 9, None, None, None)),  # an offsite filestore snapshot
+    ],
+)
+def test_timestamp_pattern_takes_the_trailing_stamp(name, stamp):
+    m = re.search(retention.TIMESTAMP_PATTERN, name, re.VERBOSE)
+    assert m is not None
+    assert tuple(int(g) if g else None for g in m.groups()) == stamp
 
 
 def test_warden_ini_for_a_directory_without_subdirectories(host):
