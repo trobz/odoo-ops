@@ -112,6 +112,23 @@ class Collector:
 
 
 @dataclass
+class PgConnection:
+    host: str = ""
+    port: int | None = None
+    user: str = ""
+
+    def as_env(self) -> dict[str, str]:
+        env: dict[str, str] = {}
+        if self.host:
+            env["PGHOST"] = self.host
+        if self.port is not None:
+            env["PGPORT"] = str(self.port)
+        if self.user:
+            env["PGUSER"] = self.user
+        return env
+
+
+@dataclass
 class Flow:
     instance: Instance
     name: str
@@ -119,6 +136,7 @@ class Flow:
     description: str = ""
     schedule: Schedule | None = None
     environment: str | None = None
+    pg: PgConnection | None = None
     # backup-dump
     databases: list[str] = field(default_factory=list)
     exclude: list[str] = field(default_factory=list)
@@ -165,6 +183,12 @@ class Flow:
     def resolve_ref(self, ref: str) -> Flow:
         return self.config.flow(ref, default_instance=self.instance.name)
 
+    def pg_env(self) -> dict[str, str]:
+        env = self.instance.pg.as_env() if self.instance.pg else {}
+        if self.pg:
+            env.update(self.pg.as_env())
+        return env
+
 
 @dataclass
 class Instance:
@@ -172,6 +196,7 @@ class Instance:
     name: str
     role: str
     home: Path
+    pg: PgConnection | None = None
     flows: list[Flow] = field(default_factory=list)
 
 
@@ -274,7 +299,7 @@ def _name(value: Any, where: str) -> str:
     return value
 
 
-COMMON_KEYS = {"name", "type", "description", "schedule"}
+COMMON_KEYS = {"name", "type", "description", "schedule", "pg"}
 FLOW_KEYS = {
     "backup-dump": COMMON_KEYS | {"databases", "exclude", "directory", "pg_bin_dir", "subscriptions"},
     "backup-retention": COMMON_KEYS | {"backup", "directory", "subdirectories", "keep", "delete"},
@@ -314,6 +339,23 @@ def _retention(flow: Flow, data: dict, where: str) -> None:
     # forever, ...) must never apply to a period the config left out
     flow.keep = {k: int(keep.get(k, 0)) for k in KEEP_KEYS}
     flow.delete = _bool(data, "delete", where, False)
+
+
+def _pg(data: Any, where: str) -> PgConnection | None:
+    if data is None:
+        return None
+    d = _mapping(data, where)
+    _check_keys(d, {"host", "port", "user"}, where)
+    port: int | None = None
+    if d.get("port") is not None:
+        if isinstance(d["port"], bool) or not isinstance(d["port"], int) or d["port"] <= 0:
+            raise ConfigError(f"{where}.port: expected a positive integer")
+        port = d["port"]
+    return PgConnection(
+        host=str(d["host"]) if d.get("host") else "",
+        port=port,
+        user=str(d["user"]) if d.get("user") else "",
+    )
 
 
 def _schedule(data: Any, where: str) -> Schedule | None:
@@ -385,6 +427,7 @@ def _flow(instance: Instance, data: Any, where: str) -> Flow:  # noqa: C901
         description=str(data.get("description") or ""),
         schedule=_schedule(data.get("schedule"), f"{where}.schedule"),
         environment=data.get("environment"),
+        pg=_pg(data.get("pg"), f"{where}.pg"),
     )
     if ftype == "backup-dump":
         flow.databases = _str_list(data.get("databases"), f"{where}.databases")
@@ -541,12 +584,13 @@ def parse(raw: Any, path: Path) -> Config:
     for iname, idata in _mapping(raw["instances"], "instances").items():
         iname = _name(iname, "instances")
         idata = _mapping(idata, f"instances.{iname}")
-        _check_keys(idata, {"flows", "role", "home"}, f"instances.{iname}")
+        _check_keys(idata, {"flows", "role", "home", "pg"}, f"instances.{iname}")
         instance = Instance(
             config=config,
             name=iname,
             role=str(idata.get("role") or iname),
             home=_expand(idata.get("home") or f"~/{iname}"),
+            pg=_pg(idata.get("pg"), f"instances.{iname}.pg"),
         )
         for i, fdata in enumerate(_list(idata.get("flows"), f"instances.{iname}.flows")):
             flow = _flow(instance, fdata, f"instances.{iname}.flows[{i}]")

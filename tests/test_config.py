@@ -182,3 +182,21 @@ def test_database_date_template(host):
     flows[0]["targets"][0]["database"] = "alpha_{unknown}"
     with pytest.raises(ConfigError, match=r"invalid database template"):
         load(host, data)
+
+
+def test_pg_connection_config(host):
+    data = staging_host(host)
+    inst = data["instances"]["odoo-acme18-staging"]
+    inst["pg"] = {"host": "10.20.14.117", "port": 5432}
+    inst["flows"][1]["pg"] = {"user": "openerp", "port": 5433}
+    cfg = load(host, data)
+    assert cfg.flow("neutralize-staging").pg_env() == {"PGHOST": "10.20.14.117", "PGPORT": "5432"}
+    assert cfg.flow("restore-staging").pg_env() == {
+        "PGHOST": "10.20.14.117",
+        "PGPORT": "5433",
+        "PGUSER": "openerp",
+    }
+
+    inst["pg"] = {"port": "5432"}
+    with pytest.raises(ConfigError, match=r"port: expected a positive integer"):
+        load(host, data)

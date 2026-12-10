@@ -76,12 +76,15 @@ def _describe(flow: Flow, opts: Options) -> str:
 
 
 def dry_run(flow: Flow, opts: Options, output_format: str = "text") -> int:
-    ctx = Context(dry_run=True, echo=output_format != "json")
+    env = flow.pg_env()
+    ctx = Context(dry_run=True, echo=output_format != "json", env=env or None)
     ok = True
     try:
         check_options(flow, opts)
         ctx.header(_describe(flow, opts))
         ctx.line("")
+        if env:
+            ctx.note("env", " ".join(f"{k}={v}" for k, v in env.items()))
         for database in held_databases(ctx, flow, opts):
             who = runlog.holder(flow.config, "db", database)
             ctx.check(f"flows holding {database}", who is None, who or "none")
@@ -115,7 +118,8 @@ def foreground(flow: Flow, opts: Options) -> int:  # noqa: C901
         return 1
     under_systemd = "INVOCATION_ID" in os.environ
     path, log = runlog.new_log(flow)
-    ctx = Context(echo=not under_systemd, log=log)
+    env = flow.pg_env()
+    ctx = Context(echo=not under_systemd, log=log, env=env or None)
     if under_systemd:
         print(f"odoo-ops: {flow.ref} started, log: {path}", flush=True)
     previous = signal.signal(signal.SIGTERM, _on_sigterm)
@@ -129,6 +133,8 @@ def foreground(flow: Flow, opts: Options) -> int:  # noqa: C901
         )
         if not opts.is_default():
             ctx.header("options: " + " ".join(opts.as_args()))
+        if env:
+            ctx.note("env", " ".join(f"{k}={v}" for k, v in env.items()))
         try:
             for database in held_databases(ctx, flow, opts):
                 try:

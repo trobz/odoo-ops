@@ -305,3 +305,12 @@ def test_restore_and_neutralize_with_date_template(host):
 
     neut = host.cli("start", "--foreground", "neutralize-staging", "--only", expected_db)
     assert neut.exit_code == 0, neut.output
+
+
+def test_restore_with_pg_connection_env(host):
+    data = staging_host(host)
+    data["instances"]["odoo-acme18-staging"]["flows"][1]["pg"] = {"host": "10.20.14.117", "user": "openerp"}
+    host.write_config(data)
+    dry = host.cli("--dry-run", "start", "restore-staging", "--only", "alpha")
+    assert dry.exit_code == 0, dry.output
+    assert "env      PGHOST=10.20.14.117 PGUSER=openerp" in dry.output
