@@ -38,6 +38,8 @@ select = [
 ignore = [
     # DoNotAssignLambda
     "E731",
+    # Error messages are the CLI's output: one exception class per message is noise
+    "TRY003",
 ]
 extend-safe-fixes = ["UP008"]
 

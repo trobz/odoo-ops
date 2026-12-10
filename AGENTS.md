@@ -13,7 +13,11 @@
 ## Entry Points
 
 
-- `odoo_ops/main.py` — CLI entry point
+- `odoo_ops/main.py` — CLI entry point (list, start, install, status, logs, stop)
+- `odoo_ops/config.py` — strict loader of `~/ops/config.yml`, cross-references checked at load
+- `odoo_ops/runner.py` — one run of a flow: locks, run log, result line, `--dry-run`
+- `odoo_ops/flows/` — one module per flow type (backup = backup-dump, retention = backup-retention, transfer = backup-transfer, restore, neutralize, metrics)
+- `odoo_ops/systemd.py` — user units, marked with `X-OdooOps-Config`
 
 
 ## Commands
@@ -33,4 +37,4 @@ make test      # Run pytest
 - `pyproject.toml` — Dependencies and build config
 - `ruff.toml` — Linter/formatter rules
 
-- `tests/` — Test suite (pytest)
+- `tests/` — Test suite (pytest): external commands are fakes on PATH that log their argv (`tests/conftest.py`)
