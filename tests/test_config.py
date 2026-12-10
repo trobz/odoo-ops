@@ -166,3 +166,19 @@ def test_backup_dump_client_options(host):
     flow["subscriptions"] = "no"
     with pytest.raises(ConfigError, match=r"subscriptions: expected true or false"):
         load(host, data)
+
+
+def test_database_date_template(host):
+    from datetime import date
+
+    assert config.resolve_database("demeter16_staging_{date}", date(2026, 12, 10)) == "demeter16_staging_20261210"
+    assert config.resolve_database("demeter16_staging_{date:%Y-%m-%d}", date(2026, 12, 10)) == (
+        "demeter16_staging_2026-12-10"
+    )
+    assert config.resolve_database("plain_db", date(2026, 12, 10)) == "plain_db"
+
+    data = staging_host(host)
+    flows = data["instances"]["odoo-acme18-staging"]["flows"]
+    flows[0]["targets"][0]["database"] = "alpha_{unknown}"
+    with pytest.raises(ConfigError, match=r"invalid database template"):
+        load(host, data)

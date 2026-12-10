@@ -11,6 +11,7 @@ from __future__ import annotations
 import os
 import re
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any
 
@@ -61,6 +62,26 @@ class Destination:
     path: str = ""  # latest: dir on the destination ("" = rrsync root); offsite: required
 
 
+class _DateToken:
+    """Format ``{date}`` as YYYYMMDD, or ``{date:<strftime>}`` when a format spec is given."""
+
+    def __init__(self, value: date) -> None:
+        self._value = value
+
+    def __format__(self, spec: str) -> str:
+        return self._value.strftime(spec or "%Y%m%d")
+
+
+def resolve_database(template: str, today: date | None = None) -> str:
+    """Expand ``{date}`` (YYYYMMDD) or ``{date:<strftime>}`` in a target database name."""
+    if "{" not in template and "}" not in template:
+        return template
+    try:
+        return template.format(date=_DateToken(today or date.today()))
+    except (KeyError, IndexError, ValueError) as e:
+        raise ConfigError(f"invalid database template {template!r}: {e}") from None
+
+
 @dataclass
 class Target:
     database: str
@@ -72,6 +93,9 @@ class Target:
     @property
     def key(self) -> str:
         return self.name or self.database
+
+    def resolve_database(self, today: date | None = None) -> str:
+        return resolve_database(self.database, today)
 
 
 @dataclass
@@ -401,9 +425,11 @@ def _flow(instance: Instance, data: Any, where: str) -> Flow:  # noqa: C901
             accept_partial = t.get("accept_partial", False)
             if not isinstance(accept_partial, bool):
                 raise ConfigError(f"{where}.targets[{i}].accept_partial: expected true or false")
+            db = str(t["database"])
+            resolve_database(db)
             flow.targets.append(
                 Target(
-                    database=str(t["database"]),
+                    database=db,
                     sql=_str_list(t["sql"], f"{where}.targets[{i}]"),
                     accept_partial=accept_partial,
                 )
@@ -428,9 +454,11 @@ def _flow(instance: Instance, data: Any, where: str) -> Flow:  # noqa: C901
             t = _mapping(t, f"{where}.targets[{i}]")
             tw = f"{where}.targets[{i}]"
             _check_keys(t, {"name", "database", "dump"}, tw, required=("database", "dump"))
+            db = str(t["database"])
+            resolve_database(db)
             flow.targets.append(
                 Target(
-                    database=str(t["database"]),
+                    database=db,
                     name=_name(t["name"], f"{tw}.name") if t.get("name") else "",
                     dump=str(t["dump"]),
                 )

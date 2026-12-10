@@ -42,9 +42,10 @@ def run(ctx: Context, flow: Flow, opts: Options) -> None:
     targets = selected(flow, opts)
     failed = []
     for i, target in enumerate(targets, 1):
-        ctx.header(f"[{target.key}] {i} of {len(targets)}, database {target.database}")
+        database = target.resolve_database()
+        ctx.header(f"[{target.key}] {i} of {len(targets)}, database {database}")
         try:
-            restore_target(ctx, flow, target, opts)
+            restore_target(ctx, flow, target, opts, database=database)
         except FlowError as e:
             ctx.line(f"error: [{target.key}] {e}")
             failed.append(target.key)
@@ -52,7 +53,9 @@ def run(ctx: Context, flow: Flow, opts: Options) -> None:
         raise FlowError(f"restore failed for {', '.join(failed)}")
 
 
-def _checks(ctx: Context, flow: Flow, target: Target, neutralize: Flow | None, opts: Options) -> Path:
+def _checks(
+    ctx: Context, flow: Flow, target: Target, neutralize: Flow | None, opts: Options, database: str
+) -> tuple[Path, Target | None]:
     dump = dump_path(flow, target)
     if not dump.is_file():
         ctx.check(f"dump {dump}", False, "missing")
@@ -67,13 +70,15 @@ def _checks(ctx: Context, flow: Flow, target: Target, neutralize: Flow | None, o
             ctx.check(f"dump {dump}", False, f"{detail}, older than max_age {human_age(flow.max_age)}")
         detail += f", older than max_age {human_age(flow.max_age)} (--ignore-max-age)"
     ctx.check(f"dump {dump}", True, detail)
+    ntarget: Target | None = None
     if neutralize is not None:
         covered = any(t.database == target.database for t in neutralize.targets)
-        ctx.check(f"neutralize flow {neutralize.ref} covers {target.database}", covered, "yes" if covered else "no")
-        neutralize_flow.check_files(ctx, neutralize, neutralize_flow.target_for(neutralize, target.database))
+        ctx.check(f"neutralize flow {neutralize.ref} covers {database}", covered, "yes" if covered else "no")
+        ntarget = neutralize_flow.target_for(neutralize, target.database)
+        neutralize_flow.check_files(ctx, neutralize, ntarget)
     else:
-        ctx.note("check", f"neutralize: none, {target.database} is restored as it is in the dump")
-    return dump
+        ctx.note("check", f"neutralize: none, {database} is restored as it is in the dump")
+    return dump, ntarget
 
 
 def _addons_path(ctx: Context, directory: Path) -> str:
@@ -94,24 +99,25 @@ def _click_odoo_update(ctx: Context, flow: Flow, database: str, addons_dir: Path
     ])
 
 
-def _upgrade(ctx: Context, flow: Flow, target: Target, neutralize: Flow | None) -> None:
+def _upgrade(ctx: Context, flow: Flow, database: str, neutralize: Flow | None, ntarget: Target | None) -> None:
     assert flow.upgrade is not None  # noqa: S101
     home = flow.instance.home
     if flow.upgrade.baseline_addons is not None:
         # Hashes of the code the dump comes from, so that the update only
         # upgrades the modules that changed between that code and ours.
-        _click_odoo_update(ctx, flow, target.database, flow.upgrade.baseline_addons, "--only-compute-hashes")
-    _click_odoo_update(ctx, flow, target.database, home, "--ignore-core-addons")
+        _click_odoo_update(ctx, flow, database, flow.upgrade.baseline_addons, "--only-compute-hashes")
+    _click_odoo_update(ctx, flow, database, home, "--ignore-core-addons")
     if neutralize is not None:
         # Again: the upgrade may have switched something back on.
-        neutralize_flow.neutralize_database(ctx, neutralize, target.database)
+        neutralize_flow.neutralize_database(ctx, neutralize, database, target=ntarget)
     # Hashes of our code, for the next deploy.
-    _click_odoo_update(ctx, flow, target.database, home, "--only-compute-hashes")
+    _click_odoo_update(ctx, flow, database, home, "--only-compute-hashes")
 
 
-def restore_target(ctx: Context, flow: Flow, target: Target, opts: Options) -> None:
+def restore_target(ctx: Context, flow: Flow, target: Target, opts: Options, *, database: str | None = None) -> None:
+    db = database or target.resolve_database()
     neutralize = neutralize_ref(flow)
-    dump = _checks(ctx, flow, target, neutralize, opts)
+    dump, ntarget = _checks(ctx, flow, target, neutralize, opts, db)
     role = flow.instance.role
     maintenance = flow.maintenance and not opts.no_maintenance
     flag = maintenance_flag(flow, target)
@@ -119,18 +125,16 @@ def restore_target(ctx: Context, flow: Flow, target: Target, opts: Options) -> N
         ctx.touch(flag)
         ctx.run(flow.config.maintenance.reload)
     try:
-        size = pg.database_size(ctx, target.database)
-        replaces = (
-            f"replaces {target.database}: {human_size(size)}" if size is not None else f"creates {target.database}"
-        )
-        pg.terminate_sessions(ctx, target.database)
+        size = pg.database_size(ctx, db)
+        replaces = f"replaces {db}: {human_size(size)}" if size is not None else f"creates {db}"
+        pg.terminate_sessions(ctx, db)
         ctx.run(
             [
                 "odoo-db",
                 "restore",
                 dump,
                 "--db",
-                target.database,
+                db,
                 "--role",
                 role,
                 "--force",
@@ -142,11 +146,11 @@ def restore_target(ctx: Context, flow: Flow, target: Target, opts: Options) -> N
             note=replaces,
         )
         if neutralize is not None:
-            neutralize_flow.neutralize_database(ctx, neutralize, target.database)
+            neutralize_flow.neutralize_database(ctx, neutralize, db, target=ntarget)
         if flow.upgrade is not None:
-            _upgrade(ctx, flow, target, neutralize)
-        ctx.run(["vacuumdb", "-d", target.database, "--analyze", "--jobs", "2"])
-        ctx.run(["odoo-db", "handover", target.database, "--role", role])
+            _upgrade(ctx, flow, db, neutralize, ntarget)
+        ctx.run(["vacuumdb", "-d", db, "--analyze", "--jobs", "2"])
+        ctx.run(["odoo-db", "handover", db, "--role", role])
     except BaseException:
         if maintenance:
             # Keep the original error: a failing reload is only reported.

@@ -59,9 +59,9 @@ def held_databases(ctx: Context, flow: Flow, opts: Options) -> list[str]:
     if flow.type == "backup-dump":
         return backup.databases(ctx, flow, opts)
     if flow.type == "restore":
-        return [t.database for t in restore.selected(flow, opts)]
+        return [t.resolve_database() for t in restore.selected(flow, opts)]
     if flow.type == "neutralize":
-        return opts.select([t.database for t in flow.targets], "target")
+        return opts.select([t.resolve_database() for t in flow.targets], "target")
     return []
 
 

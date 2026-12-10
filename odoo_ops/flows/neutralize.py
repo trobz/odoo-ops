@@ -24,7 +24,7 @@ def sql_files(flow: Flow, target: Target) -> list[Path]:
 
 def target_for(flow: Flow, database: str) -> Target:
     for t in flow.targets:
-        if t.database == database:
+        if t.database == database or t.resolve_database() == database:
             return t
     raise FlowError(f"neutralize flow {flow.ref} has no target for {database}")
 
@@ -34,9 +34,9 @@ def check_files(ctx: Context, flow: Flow, target: Target) -> None:
         ctx.check(str(path), path.is_file(), "present" if path.is_file() else "missing")
 
 
-def neutralize_database(ctx: Context, flow: Flow, database: str) -> None:
+def neutralize_database(ctx: Context, flow: Flow, database: str, *, target: Target | None = None) -> None:
     """The steps of a neutralize flow on one database (also run inside a restore)."""
-    target = target_for(flow, database)
+    target = target or target_for(flow, database)
     ctx.note("flow", f"{flow.ref} on {database}")
     with ctx.nested():
         check_files(ctx, flow, target)
@@ -52,12 +52,14 @@ def neutralize_database(ctx: Context, flow: Flow, database: str) -> None:
 
 
 def run(ctx: Context, flow: Flow, opts: Options) -> None:
-    keys = opts.select([t.database for t in flow.targets], "target")
+    resolved = [(t.resolve_database(), t) for t in flow.targets]
+    keys = opts.select([db for db, _ in resolved], "target")
+    selected_targets = [(db, t) for db, t in resolved if db in keys]
     failed = []
-    for i, database in enumerate(keys, 1):
-        ctx.header(f"[{database}] {i} of {len(keys)}")
+    for i, (database, target) in enumerate(selected_targets, 1):
+        ctx.header(f"[{database}] {i} of {len(selected_targets)}")
         try:
-            neutralize_database(ctx, flow, database)
+            neutralize_database(ctx, flow, database, target=target)
         except FlowError as e:
             ctx.line(f"error: [{database}] {e}")
             failed.append(database)

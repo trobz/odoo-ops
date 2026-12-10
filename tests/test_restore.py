@@ -274,3 +274,34 @@ def test_flow_already_running(host):
         assert "already running" in result.output
         assert runlog.is_running(flow)
     assert not runlog.is_running(flow)
+
+
+def test_restore_and_neutralize_with_date_template(host):
+    from datetime import date
+
+    today = date.today().strftime("%Y%m%d")
+    expected_db = f"alpha_staging_{today}"
+    data = staging_host(host)
+    flows = data["instances"]["odoo-acme18-staging"]["flows"]
+    flows[0]["targets"][0]["database"] = "alpha_staging_{date}"
+    flows[1]["targets"][0]["database"] = "alpha_staging_{date}"
+    host.write_config(data)
+
+    dry = host.cli("--dry-run", "start", "restore-staging", "--only", "alpha")
+    assert dry.exit_code == 0, dry.output
+    assert f"database {expected_db}" in dry.output
+    assert f"--db {expected_db}" in dry.output
+    assert f"odoo-db handover {expected_db}" in dry.output
+
+    real = host.cli("start", "--foreground", "restore-staging", "--only", "alpha")
+    assert real.exit_code == 0, real.output
+    restore_calls = [c for c in host.calls() if c[0] == "odoo-db" and c[1] == "restore"]
+    assert restore_calls and "--db" in restore_calls[0]
+    assert restore_calls[0][restore_calls[0].index("--db") + 1] == expected_db
+    sql_calls = [c for c in host.calls() if c[0] == "psql" and "-1" in c]
+    assert sql_calls and expected_db in sql_calls[0]
+    handover_calls = [c for c in host.calls() if c[0] == "odoo-db" and c[1] == "handover"]
+    assert handover_calls and handover_calls[0][2] == expected_db
+
+    neut = host.cli("start", "--foreground", "neutralize-staging", "--only", expected_db)
+    assert neut.exit_code == 0, neut.output
