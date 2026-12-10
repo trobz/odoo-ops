@@ -314,3 +314,16 @@ def test_restore_with_pg_connection_env(host):
     dry = host.cli("--dry-run", "start", "restore-staging", "--only", "alpha")
     assert dry.exit_code == 0, dry.output
     assert "env      PGHOST=10.20.14.117 PGUSER=openerp" in dry.output
+
+
+def test_restore_with_emoi_upgrade(host):
+    data = staging_host(host)
+    flow = data["instances"]["odoo-acme18-staging"]["flows"][1]
+    flow["upgrade"] = True
+    flow["upgrade_type"] = "emoi"
+    host.write_config(data)
+    dry = host.cli("--dry-run", "start", "restore-staging", "--only", "alpha")
+    assert dry.exit_code == 0, dry.output
+    home = host.home / "odoo-acme18-staging"
+    assert f"emoi --work-dir {home} upgrade -d alpha_staging -s" in dry.output
+    assert "click-odoo-update" not in dry.output

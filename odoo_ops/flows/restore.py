@@ -102,6 +102,12 @@ def _click_odoo_update(ctx: Context, flow: Flow, database: str, addons_dir: Path
 def _upgrade(ctx: Context, flow: Flow, database: str, neutralize: Flow | None, ntarget: Target | None) -> None:
     assert flow.upgrade is not None  # noqa: S101
     home = flow.instance.home
+    if flow.upgrade.type == "emoi":
+        ctx.run(["emoi", "--work-dir", home, "upgrade", "-d", database, "-s"])
+        if neutralize is not None:
+            # Again: the upgrade may have switched something back on.
+            neutralize_flow.neutralize_database(ctx, neutralize, database, target=ntarget)
+        return
     if flow.upgrade.baseline_addons is not None:
         # Hashes of the code the dump comes from, so that the update only
         # upgrades the modules that changed between that code and ours.

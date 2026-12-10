@@ -200,3 +200,26 @@ def test_pg_connection_config(host):
     inst["pg"] = {"port": "5432"}
     with pytest.raises(ConfigError, match=r"port: expected a positive integer"):
         load(host, data)
+
+
+def test_upgrade_type_config(host):
+    data = staging_host(host)
+    flow = data["instances"]["odoo-acme18-staging"]["flows"][1]
+    flow["upgrade"] = True
+    flow["upgrade_type"] = "emoi"
+    cfg = load(host, data)
+    assert cfg.flow("restore-staging").upgrade.type == "emoi"
+    assert cfg.flow("restore-staging").upgrade.baseline_addons is None
+
+    flow["upgrade"] = {"baseline_addons": "~/prod"}
+    with pytest.raises(ConfigError, match=r"baseline_addons: only for upgrade_type `click-odoo-update`"):
+        load(host, data)
+
+    flow["upgrade"] = False
+    with pytest.raises(ConfigError, match=r"upgrade_type: requires `upgrade` to be enabled"):
+        load(host, data)
+
+    flow["upgrade"] = True
+    flow["upgrade_type"] = "nope"
+    with pytest.raises(ConfigError, match=r"upgrade_type: must be one of click-odoo-update, emoi"):
+        load(host, data)

@@ -98,8 +98,12 @@ class Target:
         return resolve_database(self.database, today)
 
 
+UPGRADE_TYPES = ("click-odoo-update", "emoi")
+
+
 @dataclass
 class Upgrade:
+    type: str = "click-odoo-update"
     baseline_addons: Path | None = None
 
 
@@ -304,7 +308,17 @@ FLOW_KEYS = {
     "backup-dump": COMMON_KEYS | {"databases", "exclude", "directory", "pg_bin_dir", "subscriptions"},
     "backup-retention": COMMON_KEYS | {"backup", "directory", "subdirectories", "keep", "delete"},
     "backup-transfer": COMMON_KEYS | {"mode", "backup", "databases", "max_age", "filestore", "destinations"},
-    "restore": COMMON_KEYS | {"neutralize", "maintenance", "upgrade", "jobs", "max_age", "targets", "environment"},
+    "restore": COMMON_KEYS
+    | {
+        "neutralize",
+        "maintenance",
+        "upgrade",
+        "upgrade_type",
+        "jobs",
+        "max_age",
+        "targets",
+        "environment",
+    },
     "neutralize": COMMON_KEYS | {"environment", "targets"},
     "metrics": COMMON_KEYS | {"textfile_dir", "collect", "environment"},
 }
@@ -484,14 +498,22 @@ def _flow(instance: Instance, data: Any, where: str) -> Flow:  # noqa: C901
         flow.jobs = int(data.get("jobs", 4))
         flow.max_age = parse_duration(data["max_age"], f"{where}.max_age") if data.get("max_age") else None
         upgrade = data.get("upgrade", False)
+        upgrade_type_raw = data.get("upgrade_type")
+        upgrade_type = str(upgrade_type_raw) if upgrade_type_raw is not None else "click-odoo-update"
+        if upgrade_type not in UPGRADE_TYPES:
+            raise ConfigError(f"{where}.upgrade_type: must be one of {', '.join(UPGRADE_TYPES)}, got {upgrade_type!r}")
         if upgrade is True:
-            flow.upgrade = Upgrade()
+            flow.upgrade = Upgrade(type=upgrade_type)
         elif isinstance(upgrade, dict):
             _check_keys(upgrade, {"baseline_addons"}, f"{where}.upgrade")
-            flow.upgrade = Upgrade(
-                baseline_addons=_expand(upgrade["baseline_addons"]) if upgrade.get("baseline_addons") else None
-            )
-        elif upgrade not in (False, None):
+            baseline = _expand(upgrade["baseline_addons"]) if upgrade.get("baseline_addons") else None
+            if upgrade_type != "click-odoo-update" and baseline is not None:
+                raise ConfigError(f"{where}.upgrade.baseline_addons: only for upgrade_type `click-odoo-update`")
+            flow.upgrade = Upgrade(type=upgrade_type, baseline_addons=baseline)
+        elif upgrade in (False, None):
+            if upgrade_type_raw is not None:
+                raise ConfigError(f"{where}.upgrade_type: requires `upgrade` to be enabled")
+        else:
             raise ConfigError(f"{where}.upgrade: true, false or a mapping")
         for i, t in enumerate(_list(data["targets"], f"{where}.targets")):
             t = _mapping(t, f"{where}.targets[{i}]")
